@@ -1171,6 +1171,112 @@ int qcom_scm_io_writel(phys_addr_t addr, unsigned int val)
 }
 EXPORT_SYMBOL_GPL(qcom_scm_io_writel);
 
+/*
+ * The DCVS algorithm of the TrustZone for the Adreno GPU, which kgsl asks for
+ * the next level. Of the conventions of kgsl only that of the ARMv8 TZ
+ * (TZ_V2_INIT_ID_64 and TZ_V2_UPDATE_ID_64) is handled.
+ */
+#define QCOM_SCM_DCVS_RESET		0x07
+#define QCOM_SCM_DCVS_UPDATE		0x0a
+#define QCOM_SCM_DCVS_INIT		0x0b
+
+/**
+ * qcom_scm_dcvs_core_available() - Check if the TZ has the GPU DCVS
+ */
+bool qcom_scm_dcvs_core_available(void)
+{
+	return __scm && __get_convention() != SMC_CONVENTION_LEGACY &&
+	       __qcom_scm_is_call_available(__scm->dev, QCOM_SCM_SVC_DCVS,
+					    QCOM_SCM_DCVS_INIT) &&
+	       __qcom_scm_is_call_available(__scm->dev, QCOM_SCM_SVC_DCVS,
+					    QCOM_SCM_DCVS_UPDATE) &&
+	       __qcom_scm_is_call_available(__scm->dev, QCOM_SCM_SVC_DCVS,
+					    QCOM_SCM_DCVS_RESET);
+}
+EXPORT_SYMBOL_GPL(qcom_scm_dcvs_core_available);
+
+/**
+ * qcom_scm_dcvs_init() - Give the GPU levels to the DCVS of the TZ
+ * @levels:	the number of levels, then their frequencies, fastest first
+ * @n:		number of words in @levels
+ *
+ * Return: the version of the algorithm of the TZ, or a negative error.
+ */
+int qcom_scm_dcvs_init(const u32 *levels, unsigned int n)
+{
+	struct qcom_scm_desc desc = {
+		.svc = QCOM_SCM_SVC_DCVS,
+		.cmd = QCOM_SCM_DCVS_INIT,
+		.arginfo = QCOM_SCM_ARGS(2, QCOM_SCM_RW, QCOM_SCM_VAL),
+		.args[1] = n * sizeof(*levels),
+		.owner = ARM_SMCCC_OWNER_SIP,
+	};
+	struct qcom_scm_res res;
+	int ret;
+
+	if (!qcom_scm_dcvs_core_available())
+		return -EOPNOTSUPP;
+
+	u32 *buf __free(qcom_tzmem) = qcom_tzmem_alloc(__scm->mempool,
+						       n * sizeof(*levels),
+						       GFP_KERNEL);
+	if (!buf)
+		return -ENOMEM;
+	memcpy(buf, levels, n * sizeof(*levels));
+	desc.args[0] = qcom_tzmem_to_phys(buf);
+
+	ret = qcom_scm_call(__scm->dev, &desc, &res);
+	if (ret)
+		return ret;
+
+	return res.result[0];
+}
+EXPORT_SYMBOL_GPL(qcom_scm_dcvs_init);
+
+/**
+ * qcom_scm_dcvs_update() - Ask the DCVS of the TZ for the next GPU level
+ * @level:	current level, 0 being the fastest
+ * @total_time:	time of the sample in us
+ * @busy_time:	time the GPU was busy in it in us
+ * @val:	the number of levels to move by, negative to go faster
+ */
+int qcom_scm_dcvs_update(int level, u32 total_time, u32 busy_time, int *val)
+{
+	struct qcom_scm_desc desc = {
+		.svc = QCOM_SCM_SVC_DCVS,
+		.cmd = QCOM_SCM_DCVS_UPDATE,
+		.arginfo = QCOM_SCM_ARGS(3),
+		.args[0] = level,
+		.args[1] = total_time,
+		.args[2] = busy_time,
+		.owner = ARM_SMCCC_OWNER_SIP,
+	};
+	struct qcom_scm_res res;
+	int ret;
+
+	ret = qcom_scm_call(__scm->dev, &desc, &res);
+	if (!ret)
+		*val = (int)res.result[0];
+
+	return ret;
+}
+EXPORT_SYMBOL_GPL(qcom_scm_dcvs_update);
+
+/**
+ * qcom_scm_dcvs_reset() - Reset the history of the DCVS of the TZ
+ */
+int qcom_scm_dcvs_reset(void)
+{
+	struct qcom_scm_desc desc = {
+		.svc = QCOM_SCM_SVC_DCVS,
+		.cmd = QCOM_SCM_DCVS_RESET,
+		.owner = ARM_SMCCC_OWNER_SIP,
+	};
+
+	return qcom_scm_call(__scm->dev, &desc, NULL);
+}
+EXPORT_SYMBOL_GPL(qcom_scm_dcvs_reset);
+
 /**
  * qcom_scm_restore_sec_cfg_available() - Check if secure environment
  * supports restore security config interface.

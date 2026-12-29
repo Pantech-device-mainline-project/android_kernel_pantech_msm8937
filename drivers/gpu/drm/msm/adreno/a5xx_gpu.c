@@ -13,6 +13,12 @@
 #include "msm_mmu.h"
 #include "a5xx_gpu.h"
 
+/* The countable of the VBIF counter the memory bus monitor of kgsl uses */
+#define A5XX_VBIF_AXI_TOTAL_BEATS		85
+
+/* Clearing the VBIF power counter 0, 8 dwords above its enable */
+#define REG_A5XX_VBIF_PERF_PWR_CNT_CLR0		(REG_A5XX_VBIF_PERF_PWR_CNT_EN0 + 8)
+
 extern bool hang_debug;
 static void a5xx_dump(struct msm_gpu *gpu);
 
@@ -783,6 +789,19 @@ static int a5xx_hw_init(struct msm_gpu *gpu)
 
 	/* Turn on performance counters */
 	gpu_write(gpu, REG_A5XX_RBBM_PERFCTR_CNTL, 0x01);
+
+	/*
+	 * For the vote on the bus, as kgsl: the beats of the AXI on VBIF
+	 * counter 0, and the cycles the VBIF waited for the memory on its
+	 * power counter 0, from 0
+	 */
+	gpu_write(gpu, REG_A5XX_VBIF_PERF_CNT_CLR0, 1);
+	gpu_write(gpu, REG_A5XX_VBIF_PERF_CNT_CLR0, 0);
+	gpu_write(gpu, REG_A5XX_VBIF_PERF_CNT_SEL0, A5XX_VBIF_AXI_TOTAL_BEATS);
+	gpu_write(gpu, REG_A5XX_VBIF_PERF_CNT_EN0, 1);
+	gpu_write(gpu, REG_A5XX_VBIF_PERF_PWR_CNT_CLR0, 1);
+	gpu_write(gpu, REG_A5XX_VBIF_PERF_PWR_CNT_CLR0, 0);
+	gpu_write(gpu, REG_A5XX_VBIF_PERF_PWR_CNT_EN0, 1);
 
 	/* Select CP0 to always count cycles */
 	gpu_write(gpu, REG_A5XX_CP_PERFCTR_CP_SEL_0, PERF_CP_ALWAYS_COUNT);
@@ -1751,6 +1770,26 @@ static struct msm_ringbuffer *a5xx_active_ring(struct msm_gpu *gpu)
 	return a5xx_gpu->cur_ring;
 }
 
+static u64 a5xx_read_vbif64(struct msm_gpu *gpu, u32 lo, u32 hi)
+{
+	u32 h, l;
+
+	do {
+		h = gpu_read(gpu, hi);
+		l = gpu_read(gpu, lo);
+	} while (h != gpu_read(gpu, hi));
+
+	return ((u64)h << 32) | l;
+}
+
+static void a5xx_gpu_ram_busy(struct msm_gpu *gpu, u64 *ram, u64 *wait)
+{
+	*ram = a5xx_read_vbif64(gpu, REG_A5XX_VBIF_PERF_CNT_LOW0,
+				REG_A5XX_VBIF_PERF_CNT_HIGH0);
+	*wait = a5xx_read_vbif64(gpu, REG_A5XX_VBIF_PERF_PWR_CNT_LOW0,
+				 REG_A5XX_VBIF_PERF_PWR_CNT_HIGH0);
+}
+
 static u64 a5xx_gpu_busy(struct msm_gpu *gpu, unsigned long *out_sample_rate)
 {
 	u64 busy_cycles;
@@ -1925,6 +1964,7 @@ const struct adreno_gpu_funcs a5xx_gpu_funcs = {
 		.debugfs_init = a5xx_debugfs_init,
 #endif
 		.gpu_busy = a5xx_gpu_busy,
+		.gpu_ram_busy = a5xx_gpu_ram_busy,
 		.gpu_state_get = a5xx_gpu_state_get,
 		.gpu_state_put = a5xx_gpu_state_put,
 		.create_vm = adreno_create_vm,
