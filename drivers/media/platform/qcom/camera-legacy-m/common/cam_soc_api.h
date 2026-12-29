@@ -185,6 +185,9 @@ int legacy_m_msm_camera_clk_enable(struct device *dev,
  * @return Status of operation. Negative in case of error. clk rate otherwise.
  */
 
+void legacy_m_msm_camera_cx_clk_on(struct device *dev, struct clk *clk);
+void legacy_m_msm_camera_cx_clk_off(struct device *dev, struct clk *clk);
+
 long legacy_m_msm_camera_clk_set_rate(struct device *dev,
 				struct clk *clk,
 				long clk_rate);

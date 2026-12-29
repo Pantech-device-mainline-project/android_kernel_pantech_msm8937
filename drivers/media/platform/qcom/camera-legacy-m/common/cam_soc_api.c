@@ -24,7 +24,153 @@
 #include <linux/module.h>
 #include <linux/of_platform.h>
 #include <linux/msm-bus.h>
+#include <linux/clk-provider.h>
+#include <linux/pm_domain.h>
+#include <dt-bindings/power/qcom-rpmpd.h>
 #include "cam_soc_api.h"
+
+/*
+ * The vendor clock driver raised VDDCX with the rate of each camera clock
+ * (fmax of clock-gcc-8952.c for MSM8937). The clocks of the mainline GCC do
+ * not, so vote the corner here, on the VDDCX domain of the device, for the
+ * clocks of the device that run.
+ */
+#define CAM_CX_LEVELS	5
+
+static const u32 cam_cx_level[CAM_CX_LEVELS] = {
+	RPM_SMD_LEVEL_SVS, RPM_SMD_LEVEL_SVS_PLUS, RPM_SMD_LEVEL_NOM,
+	RPM_SMD_LEVEL_NOM_PLUS, RPM_SMD_LEVEL_TURBO,
+};
+
+/* highest rate at SVS, SVS+, NOM, NOM+ and TURBO; 0: not listed */
+static const struct {
+	const char *src;
+	unsigned long fmax[CAM_CX_LEVELS];
+} cam_cx_fmax[] = {
+	{ "vfe0_clk_src", { 160000000, 308571429, 400000000, 432000000 } },
+	{ "vfe1_clk_src", { 160000000, 308571429, 400000000, 432000000 } },
+	{ "cpp_clk_src", { 160000000, 266670000, 320000000, 342857143,
+			   360000000 } },
+	{ "jpeg0_clk_src", { 133340000, 200000000, 266670000, 308571429,
+			     320000000 } },
+	{ "csi0_clk_src", { 100000000, 200000000, 266670000 } },
+	{ "csi1_clk_src", { 100000000, 200000000, 266670000 } },
+	{ "csi2_clk_src", { 100000000, 200000000, 266670000 } },
+	{ "csi0phytimer_clk_src", { 100000000, 200000000 } },
+	{ "csi1phytimer_clk_src", { 100000000, 200000000 } },
+	{ "cci_clk_src", { 37500000 } },
+	{ "camss_gp0_clk_src", { 100000000, 160000000, 200000000 } },
+	{ "camss_gp1_clk_src", { 100000000, 160000000, 200000000 } },
+	{ "camss_top_ahb_clk_src", { 40000000, 61540000, 80000000 } },
+	{ "mclk0_clk_src", { 66670000 } },
+	{ "mclk1_clk_src", { 66670000 } },
+	{ "mclk2_clk_src", { 66670000 } },
+};
+
+#define CAM_CX_MAX_CLKS	16
+
+struct cam_cx_vote {
+	struct clk *clk[CAM_CX_MAX_CLKS];
+	u32 level[CAM_CX_MAX_CLKS];
+	u32 voted;
+};
+
+static DEFINE_MUTEX(cam_cx_lock);
+
+static void cam_cx_release(struct device *dev, void *res)
+{
+}
+
+/* the corner a clock needs at a rate, from its source; 0 for none */
+static u32 cam_cx_clk_level(struct clk *clk, unsigned long rate)
+{
+	struct clk_hw *hw = __clk_get_hw(clk);
+	int depth, i, l;
+
+	for (depth = 0; hw && depth < 3; depth++) {
+		const char *name = clk_hw_get_name(hw);
+
+		for (i = 0; i < ARRAY_SIZE(cam_cx_fmax); i++) {
+			if (strcmp(name, cam_cx_fmax[i].src))
+				continue;
+
+			for (l = 0; l < CAM_CX_LEVELS; l++)
+				if (cam_cx_fmax[i].fmax[l] &&
+				    rate <= cam_cx_fmax[i].fmax[l])
+					return cam_cx_level[l];
+			/* above the table: the highest corner listed */
+			for (l = CAM_CX_LEVELS - 1; l > 0; l--)
+				if (cam_cx_fmax[i].fmax[l])
+					break;
+			return cam_cx_level[l];
+		}
+		hw = clk_hw_get_parent(hw);
+	}
+
+	return 0;
+}
+
+/* note the corner of a clock that runs at a rate, or stopped (rate 0) */
+static void cam_cx_update(struct device *dev, struct clk *clk,
+			  unsigned long rate)
+{
+	struct cam_cx_vote *v;
+	u32 level = 0, top = 0;
+	int i, slot = -1;
+
+	if (!dev || !clk || !dev->pm_domain)
+		return;
+
+	if (rate)
+		level = cam_cx_clk_level(clk, rate);
+
+	mutex_lock(&cam_cx_lock);
+	v = devres_find(dev, cam_cx_release, NULL, NULL);
+	if (!v) {
+		if (!level)
+			goto out;
+		v = devres_alloc(cam_cx_release, sizeof(*v), GFP_KERNEL);
+		if (!v)
+			goto out;
+		devres_add(dev, v);
+	}
+
+	for (i = 0; i < CAM_CX_MAX_CLKS; i++) {
+		if (v->clk[i] == clk) {
+			slot = i;
+			break;
+		}
+		if (slot < 0 && !v->clk[i])
+			slot = i;
+	}
+	if (slot < 0) {
+		dev_warn_once(dev, "too many clocks for the VDDCX vote\n");
+		goto out;
+	}
+	v->clk[slot] = level ? clk : NULL;
+	v->level[slot] = level;
+
+	for (i = 0; i < CAM_CX_MAX_CLKS; i++)
+		top = max(top, v->level[i]);
+
+	if (top != v->voted &&
+	    !dev_pm_genpd_set_performance_state(dev, top))
+		v->voted = top;
+out:
+	mutex_unlock(&cam_cx_lock);
+}
+
+void legacy_m_msm_camera_cx_clk_on(struct device *dev, struct clk *clk)
+{
+	cam_cx_update(dev, clk, clk_get_rate(clk));
+}
+EXPORT_SYMBOL(legacy_m_msm_camera_cx_clk_on);
+
+void legacy_m_msm_camera_cx_clk_off(struct device *dev, struct clk *clk)
+{
+	cam_cx_update(dev, clk, 0);
+}
+EXPORT_SYMBOL(legacy_m_msm_camera_cx_clk_off);
 
 struct msm_cam_bus_pscale_data {
 	struct msm_bus_scale_pdata *pdata;
@@ -389,10 +535,13 @@ int legacy_m_msm_camera_clk_enable(struct device *dev,
 					}
 				}
 			}
+			/* the corner first, for the rate the clock starts at */
+			legacy_m_msm_camera_cx_clk_on(dev, clk_ptr[i]);
 			rc = clk_prepare_enable(clk_ptr[i]);
 			if (rc < 0) {
 				pr_err("%s enable failed\n",
 					   clk_info[i].clk_name);
+				legacy_m_msm_camera_cx_clk_off(dev, clk_ptr[i]);
 				goto cam_clk_enable_err;
 			}
 			if (clk_info[i].delay > 20) {
@@ -408,6 +557,7 @@ int legacy_m_msm_camera_clk_enable(struct device *dev,
 				CDBG("%s disable %s\n", __func__,
 					clk_info[i].clk_name);
 				clk_disable_unprepare(clk_ptr[i]);
+				legacy_m_msm_camera_cx_clk_off(dev, clk_ptr[i]);
 			}
 		}
 	}
@@ -416,8 +566,10 @@ int legacy_m_msm_camera_clk_enable(struct device *dev,
 cam_clk_enable_err:
 cam_clk_set_err:
 	for (i--; i >= 0; i--) {
-		if (clk_ptr[i] != NULL)
+		if (clk_ptr[i] != NULL) {
 			clk_disable_unprepare(clk_ptr[i]);
+			legacy_m_msm_camera_cx_clk_off(dev, clk_ptr[i]);
+		}
 	}
 	return rc;
 }
@@ -443,7 +595,15 @@ long legacy_m_msm_camera_clk_set_rate(struct device *dev,
 			return -EINVAL;
 		}
 
+		/*
+		 * the corner of a clock that runs follows its rate: raise it
+		 * before a higher rate and lower it after a lower one
+		 */
+		if (__clk_is_enabled(clk) && rate > clk_get_rate(clk))
+			cam_cx_update(dev, clk, rate);
 		rc = clk_set_rate(clk, rate);
+		if (__clk_is_enabled(clk))
+			legacy_m_msm_camera_cx_clk_on(dev, clk);
 		if (rc < 0) {
 			pr_err("set rate failed\n");
 			return -EINVAL;

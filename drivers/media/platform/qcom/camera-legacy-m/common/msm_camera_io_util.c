@@ -19,6 +19,7 @@
 #include <soc/qcom/camera2-legacy-m.h>
 #include <linux/msm-bus.h>
 #include "msm_camera_io_util.h"
+#include "cam_soc_api.h"
 
 #define BUFF_SIZE_128 128
 
@@ -332,6 +333,8 @@ int legacy_m_msm_cam_clk_enable(struct device *dev, struct msm_cam_clk_info *clk
 					}
 				}
 			}
+			/* the corner first, for the rate the clock starts at */
+			legacy_m_msm_camera_cx_clk_on(dev, clk_ptr[i]);
 			rc = clk_prepare(clk_ptr[i]);
 			if (rc < 0) {
 				pr_err("%s prepare failed\n",
@@ -359,6 +362,7 @@ int legacy_m_msm_cam_clk_enable(struct device *dev, struct msm_cam_clk_info *clk
 					clk_info[i].clk_name);
 				clk_disable(clk_ptr[i]);
 				clk_unprepare(clk_ptr[i]);
+				legacy_m_msm_camera_cx_clk_off(dev, clk_ptr[i]);
 				clk_put(clk_ptr[i]);
 			}
 		}
@@ -369,6 +373,7 @@ int legacy_m_msm_cam_clk_enable(struct device *dev, struct msm_cam_clk_info *clk
 cam_clk_enable_err:
 	clk_unprepare(clk_ptr[i]);
 cam_clk_prepare_err:
+	legacy_m_msm_camera_cx_clk_off(dev, clk_ptr[i]);
 cam_clk_set_err:
 	clk_put(clk_ptr[i]);
 cam_clk_get_err:
@@ -376,6 +381,7 @@ cam_clk_get_err:
 		if (clk_ptr[i] != NULL) {
 			clk_disable(clk_ptr[i]);
 			clk_unprepare(clk_ptr[i]);
+			legacy_m_msm_camera_cx_clk_off(dev, clk_ptr[i]);
 			clk_put(clk_ptr[i]);
 		}
 	}
