@@ -654,6 +654,7 @@ out:
 	mutex_unlock(&icc_lock);
 	return path;
 }
+EXPORT_SYMBOL_GPL(icc_get);
 
 /**
  * icc_set_tag() - set an optional tag on a path
