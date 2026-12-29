@@ -16,6 +16,11 @@
  *   input_boost_devfreq_ms  for how long: what a touch has the GPU draw
  *                     comes in bursts that a polling governor only sees
  *                     frames later
+ *   input_boost_latency_us  the exit latency of the idle states allowed
+ *                     while boosting, to keep the CPUs out of those that
+ *                     power them down (-1: any), and
+ *   input_boost_latency_ms  for how long: the animations go on after the
+ *                     finger has left the screen
  *   enabled           0 to stop boosting
  *
  * Copyright (c) 2026, hiru <rlawoehd187@naver.com>
@@ -53,6 +58,14 @@ static unsigned int input_boost_devfreq_ms = CONFIG_CPU_INPUT_BOOST_DEVFREQ_MS;
 module_param(input_boost_devfreq_ms, uint, 0644);
 MODULE_PARM_DESC(input_boost_devfreq_ms, "How long its boost lasts, in ms");
 
+static int input_boost_latency_us = CONFIG_CPU_INPUT_BOOST_LATENCY_US;
+module_param(input_boost_latency_us, int, 0644);
+MODULE_PARM_DESC(input_boost_latency_us, "Exit latency of the idle states allowed, in us (-1: any)");
+
+static unsigned int input_boost_latency_ms = CONFIG_CPU_INPUT_BOOST_LATENCY_MS;
+module_param(input_boost_latency_ms, uint, 0644);
+MODULE_PARM_DESC(input_boost_latency_ms, "How long the limit lasts, in ms");
+
 static bool enabled = true;
 module_param(enabled, bool, 0644);
 MODULE_PARM_DESC(enabled, "Boost on input");
@@ -83,6 +96,32 @@ static void df_unboost_fn(struct work_struct *work);
 static void df_boost_fn(struct work_struct *work);
 static DECLARE_DELAYED_WORK(df_unboost_work, df_unboost_fn);
 static DECLARE_WORK(df_boost_work, df_boost_fn);
+
+/* The limit on the idle states */
+static struct pm_qos_request lat_req;
+static bool lat_boosted;
+
+static void lat_unboost_fn(struct work_struct *work);
+static void lat_boost_fn(struct work_struct *work);
+static DECLARE_DELAYED_WORK(lat_unboost_work, lat_unboost_fn);
+static DECLARE_WORK(lat_boost_work, lat_boost_fn);
+
+static void lat_boost_fn(struct work_struct *work)
+{
+	mutex_lock(&boost_lock);
+	cpu_latency_qos_update_request(&lat_req, input_boost_latency_us);
+	lat_boosted = true;
+	mutex_unlock(&boost_lock);
+}
+
+static void lat_unboost_fn(struct work_struct *work)
+{
+	cancel_work_sync(&lat_boost_work);
+	mutex_lock(&boost_lock);
+	cpu_latency_qos_update_request(&lat_req, PM_QOS_DEFAULT_VALUE);
+	lat_boosted = false;
+	mutex_unlock(&boost_lock);
+}
 
 static void df_boost_fn(struct work_struct *work)
 {
@@ -184,6 +223,13 @@ static void boost_input_event(struct input_handle *handle, unsigned int type,
 			queue_work(boost_wq, &df_boost_work);
 		mod_delayed_work(boost_wq, &df_unboost_work,
 				 msecs_to_jiffies(input_boost_devfreq_ms));
+	}
+
+	if (input_boost_latency_us >= 0 && input_boost_latency_ms) {
+		if (!READ_ONCE(lat_boosted))
+			queue_work(boost_wq, &lat_boost_work);
+		mod_delayed_work(boost_wq, &lat_unboost_work,
+				 msecs_to_jiffies(input_boost_latency_ms));
 	}
 }
 
@@ -317,17 +363,22 @@ static int __init cpu_input_boost_init(void)
 		goto err_wq;
 	}
 
+	cpu_latency_qos_add_request(&lat_req, PM_QOS_DEFAULT_VALUE);
+
 	ret = input_register_handler(&boost_input_handler);
 	if (ret)
-		goto err_policies;
+		goto err_latency;
 
 	pr_info("boosting to \"%s\" for %u ms on input\n", input_boost_freq,
 		input_boost_ms);
 	return 0;
 
+err_latency:
+	cpu_latency_qos_remove_request(&lat_req);
+	boost_remove_policies();
+	goto err_wq;
 err:
 	cpus_read_unlock();
-err_policies:
 	boost_remove_policies();
 err_wq:
 	destroy_workqueue(boost_wq);
@@ -341,6 +392,9 @@ static void __exit cpu_input_boost_exit(void)
 	cancel_work_sync(&boost_work);
 	cancel_delayed_work_sync(&df_unboost_work);
 	cancel_work_sync(&df_boost_work);
+	cancel_delayed_work_sync(&lat_unboost_work);
+	cancel_work_sync(&lat_boost_work);
+	cpu_latency_qos_remove_request(&lat_req);
 	if (df_dev) {
 		dev_pm_qos_remove_request(&df_req);
 		put_device(df_dev);

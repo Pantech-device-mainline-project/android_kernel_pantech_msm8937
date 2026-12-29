@@ -237,6 +237,20 @@ config CPU_INPUT_BOOST_DEVFREQ_MS
 	depends on CPU_INPUT_BOOST
 	default 500
 
+config CPU_INPUT_BOOST_LATENCY_US
+	int "Exit latency of the idle states allowed on input, in us"
+	depends on CPU_INPUT_BOOST
+	default -1
+	help
+	  Keep the CPUs out of the idle states that take longer than this to
+	  leave, while the user touches the screen: waking up from them for
+	  each frame makes the animations miss frames. -1 allows all of them.
+
+config CPU_INPUT_BOOST_LATENCY_MS
+	int "How long the limit on the idle states lasts, in ms"
+	depends on CPU_INPUT_BOOST
+	default 1000
+
 config CPUFREQ_DT
 	tristate "Generic DT based cpufreq driver"
 	depends on HAVE_CLK && OF
