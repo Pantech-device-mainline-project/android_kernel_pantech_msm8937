@@ -1745,6 +1745,9 @@
 					<&rpmpd RPMPD_VDDCX>;
 			power-domain-names = "venus", "vcodec0", "cx";
 			operating-points-v2 = <&venus_opp_table>;
+			interconnects = <&snoc_mm MAS_VENUS &bimc SLV_EBI>,
+					<&bimc MAS_APPS_PROC &pcnoc SLV_VENUS_CFG>;
+			interconnect-names = "video-mem", "cpu-cfg";
 
 			venus_opp_table: opp-table {
 				compatible = "operating-points-v2";
