@@ -19,6 +19,14 @@
 
 static unsigned long get_freq(struct msm_gpu *gpu);
 
+/*
+ * msm-adreno-tz polls every 10 ms, and the GPU idles that long between most
+ * frames: boost it only after a longer idle, the polling period of
+ * simple_ondemand, and for as long, so that new work after a pause starts
+ * fast without every frame doubling the clock.
+ */
+#define MSM_DEVFREQ_TZ_IDLE_MS	50
+
 static int bus_index(struct devfreq *devfreq, unsigned long freq)
 {
 	int i;
@@ -582,7 +590,8 @@ void msm_devfreq_boost(struct msm_gpu *gpu, unsigned factor)
 	dev_pm_qos_update_request(&df->boost_freq, freq);
 
 	msm_hrtimer_queue_work(&df->boost_work,
-			       ms_to_ktime(msm_devfreq_profile.polling_ms),
+			       ms_to_ktime(df->tz_gov ? MSM_DEVFREQ_TZ_IDLE_MS :
+					   msm_devfreq_profile.polling_ms),
 			       HRTIMER_MODE_REL);
 }
 
@@ -627,7 +636,8 @@ void msm_devfreq_active(struct msm_gpu *gpu)
 	 * interval, then we won't meet the threshold of busyness for
 	 * the governor to ramp up the freq.. so give some boost
 	 */
-	if (!df->tz_gov && idle_time > msm_devfreq_profile.polling_ms) {
+	if (idle_time > (df->tz_gov ? MSM_DEVFREQ_TZ_IDLE_MS :
+			 msm_devfreq_profile.polling_ms)) {
 		msm_devfreq_boost(gpu, 2);
 	}
 }

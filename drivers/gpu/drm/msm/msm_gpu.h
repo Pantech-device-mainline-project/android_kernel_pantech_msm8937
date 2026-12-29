@@ -158,7 +158,7 @@ struct msm_gpu_devfreq {
 
 	/**
 	 * @tz_gov: the governor is msm-adreno-tz, which samples often enough
-	 * to need no boost after idling
+	 * to boost only after a long idle
 	 */
 	bool tz_gov;
 
