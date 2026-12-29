@@ -2215,6 +2215,7 @@ static int msm_cpp_cfg_frame(struct cpp_device *cpp_dev,
 	unsigned long tnr_scratch_buffer0, tnr_scratch_buffer1;
 	uint16_t num_stripes = 0;
 	struct msm_buf_mngr_info buff_mgr_info, dup_buff_mgr_info;
+	bool dup_held = false;
 	int32_t in_fd;
 	int32_t num_output_bufs = 1;
 	uint32_t stripe_base = 0;
@@ -2388,6 +2389,7 @@ static int msm_cpp_cfg_frame(struct cpp_device *cpp_dev,
 				&dup_buff_mgr_info);
 			goto phyaddr_err;
 		}
+		dup_held = true;
 		/* set duplicate enable bit */
 		cpp_frame_msg[5] |= 0x1;
 		CPP_DBG("out_phyaddr1= %08x\n", (uint32_t)out_phyaddr1);
@@ -2464,6 +2466,10 @@ phyaddr_err:
 	if (new_frame->output_buffer_info[0].native_buff == 0)
 		msm_cpp_buffer_ops(cpp_dev, VIDIOC_MSM_BUF_MNGR_PUT_BUF,
 			&buff_mgr_info);
+	/* the buffer of the duplicate output was taken as well */
+	if (dup_held)
+		msm_cpp_buffer_ops(cpp_dev, VIDIOC_MSM_BUF_MNGR_PUT_BUF,
+			&dup_buff_mgr_info);
 frame_msg_err:
 	kfree(cpp_frame_msg);
 	kfree(new_frame);
