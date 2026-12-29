@@ -98,6 +98,10 @@ static unsigned int get_reboot_mode_magic(struct reboot_mode_driver *reboot,
 		if (!strcmp(info->mode, cmd_))
 			return info->magic;
 
+	/* A mode unknown here must not leave what was there before */
+	if (strcmp(cmd, normal))
+		return get_reboot_mode_magic(reboot, normal);
+
 	return 0;
 }
 
