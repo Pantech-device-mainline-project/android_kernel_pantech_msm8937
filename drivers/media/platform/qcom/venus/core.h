@@ -100,6 +100,14 @@ struct venus_resources {
 	enum vpu_version vpu_version;
 	u8 num_vpp_pipes;
 	u32 max_load;
+	/*
+	 * Core clock cycles per macroblock, from qcom,clock-freq-tbl of the
+	 * vendor device tree: the clock is the sum of what the sessions need
+	 * instead of a step of freq_tbl by load
+	 */
+	u32 cycles_per_mb_enc;
+	u32 cycles_per_mb_dec;
+	u32 cycles_per_mb_hevc_dec;
 	unsigned int vmem_id;
 	u32 vmem_size;
 	u32 vmem_addr;

@@ -266,6 +266,37 @@ static int load_scale_bw(struct venus_core *core)
 	return icc_set_bw(core->video_path, total_avg, total_peak);
 }
 
+/*
+ * The clock the sessions need, in Hz, as the vendor venus_hfi_get_clock_rate()
+ * of the 3xx firmware: each macroblock of a session takes the cycles of its
+ * kind. 0 when the cycles are not known.
+ */
+static unsigned long load_cycles_v1(struct venus_core *core)
+{
+	const struct venus_resources *res = core->res;
+	struct venus_inst *inst;
+	u64 cycles = 0;
+	u32 per_mb;
+
+	if (!res->cycles_per_mb_enc)
+		return 0;
+
+	list_for_each_entry(inst, &core->instances, list) {
+		if (inst->session_type == VIDC_SESSION_TYPE_ENC)
+			per_mb = res->cycles_per_mb_enc;
+		else if ((inst->hfi_codec == HFI_VIDEO_CODEC_HEVC ||
+			  inst->hfi_codec == HFI_VIDEO_CODEC_HEVC_HYBRID) &&
+			 res->cycles_per_mb_hevc_dec)
+			per_mb = res->cycles_per_mb_hevc_dec;
+		else
+			per_mb = res->cycles_per_mb_dec;
+
+		cycles += (u64)load_per_instance(inst) * per_mb;
+	}
+
+	return min_t(u64, cycles, ULONG_MAX);
+}
+
 static int load_scale_v1(struct venus_inst *inst)
 {
 	struct venus_core *core = inst->core;
@@ -273,6 +304,7 @@ static int load_scale_v1(struct venus_inst *inst)
 	unsigned int num_rows = core->res->freq_tbl_size;
 	unsigned long freq = table[0].freq;
 	struct device *dev = core->dev;
+	unsigned long cycles;
 	u32 mbs_per_sec;
 	unsigned int i;
 	int ret = 0;
@@ -287,6 +319,14 @@ static int load_scale_v1(struct venus_inst *inst)
 
 	if (!mbs_per_sec && num_rows > 1) {
 		freq = table[num_rows - 1].freq;
+		goto set_freq;
+	}
+
+	/* the lowest rate of the table, highest first, that is enough */
+	cycles = load_cycles_v1(core);
+	if (cycles) {
+		for (i = 0; i < num_rows && table[i].freq >= cycles; i++)
+			freq = table[i].freq;
 		goto set_freq;
 	}
 
@@ -351,6 +391,24 @@ static int core_get_v1(struct venus_core *core)
 	ret = devm_pm_opp_set_clkname(core->dev, "core");
 	if (ret)
 		return ret;
+
+	/* the voltage corner of each rate of the table */
+	if (res->opp_pmdomain) {
+		const struct dev_pm_domain_attach_data opp_pd_data = {
+			.pd_names = res->opp_pmdomain,
+			.num_pd_names = res->opp_pmdomain_num,
+			.pd_flags = PD_FLAG_DEV_LINK_ON | PD_FLAG_REQUIRED_OPP,
+		};
+
+		ret = devm_pm_domain_attach_list(dev, &opp_pd_data,
+						 &core->opp_pmdomain);
+		if (ret < 0)
+			return ret;
+
+		ret = devm_pm_opp_of_add_table(dev);
+		if (ret)
+			return dev_err_probe(dev, ret, "invalid OPP table\n");
+	}
 
 	if (!res->vcodec_pmdomains)
 		return 0;
@@ -438,9 +496,17 @@ static int core_power_v1(struct venus_core *core, int on)
 		if (ret)
 			return ret;
 
+		/* the corner of the rate the clock is left at, before it runs */
+		if (core->opp_pmdomain) {
+			ret = dev_pm_opp_set_rate(core->dev,
+						  clk_get_rate(core->clks[0]));
+			if (ret)
+				goto fail_pmdomains;
+		}
+
 		ret = core_clks_enable(core);
 		if (ret)
-			goto fail_pmdomains;
+			goto fail_opp;
 
 		if (!core->res->vcodec_pmdomains)
 			return 0;
@@ -459,6 +525,9 @@ static int core_power_v1(struct venus_core *core, int on)
 			vcodec_clks_disable(core, core->vcodec_clks);
 		}
 		core_clks_disable(core);
+		/* drop the voltage corner */
+		if (core->opp_pmdomain)
+			dev_pm_opp_set_rate(core->dev, 0);
 		vcodec_domains_disable(core);
 	}
 
@@ -468,6 +537,9 @@ fail_vcodec_clks:
 	vcodec_clks_disable(core, core->vcodec_clks);
 fail_core_clks:
 	core_clks_disable(core);
+fail_opp:
+	if (core->opp_pmdomain)
+		dev_pm_opp_set_rate(core->dev, 0);
 fail_pmdomains:
 	vcodec_domains_disable(core);
 	return ret;
