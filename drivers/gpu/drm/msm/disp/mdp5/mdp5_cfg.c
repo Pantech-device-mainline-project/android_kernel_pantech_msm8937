@@ -177,7 +177,14 @@ static const struct mdp5_cfg_hw msm8x74_config = {
 	.perf = {
 		.ab_inefficiency = 200,
 		.ib_inefficiency = 120,
-		.clk_inefficiency = 125
+		.clk_inefficiency = 125,
+		.max_bw_video = 2300000,
+		.max_bw_cmd = 3000000,
+		.prefill_ot_bytes = 1024,
+		.prefill_y_buf_bytes = 4096,
+		.prefill_scaler_lines_bilinear = 2,
+		.prefill_scaler_lines_caf = 4,
+		.prefill_pp_pixels = 4096,
 	},
 	.max_clk = 320000000,
 };
@@ -995,6 +1002,19 @@ static const struct mdp5_cfg_hw msm8937_config = {
 			[1] = INTF_DSI,
 			[2] = INTF_DSI,
 		},
+	},
+	/* the vendor msm8937-mdss.dtsi */
+	.perf = {
+		.ab_inefficiency = 100,
+		.ib_inefficiency = 100,
+		.clk_inefficiency = 105,
+		.max_bw_video = 3100000,
+		.max_bw_cmd = 3100000,
+		.prefill_ot_bytes = 0,
+		.prefill_y_buf_bytes = 0,
+		.prefill_scaler_lines_bilinear = 2,
+		.prefill_scaler_lines_caf = 4,
+		.prefill_pp_pixels = 4096,
 	},
 	.max_clk = 320000000,
 };
