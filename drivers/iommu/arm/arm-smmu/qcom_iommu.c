@@ -534,7 +534,7 @@ static size_t qcom_iommu_unmap(struct iommu_domain *domain, unsigned long iova,
 	spin_lock_irqsave(&qcom_domain->pgtbl_lock, flags);
 	ret = ops->unmap_pages(ops, iova, pgsize, pgcount, gather);
 	spin_unlock_irqrestore(&qcom_domain->pgtbl_lock, flags);
-	pm_runtime_put_sync(qcom_domain->iommu->dev);
+	pm_runtime_put_autosuspend(qcom_domain->iommu->dev);
 
 	return ret;
 }
@@ -549,7 +549,7 @@ static void qcom_iommu_flush_iotlb_all(struct iommu_domain *domain)
 
 	pm_runtime_get_sync(qcom_domain->iommu->dev);
 	qcom_iommu_tlb_sync(pgtable->cookie);
-	pm_runtime_put_sync(qcom_domain->iommu->dev);
+	pm_runtime_put_autosuspend(qcom_domain->iommu->dev);
 }
 
 static void qcom_iommu_iotlb_sync(struct iommu_domain *domain,
@@ -911,6 +911,14 @@ static int qcom_iommu_device_probe(struct platform_device *pdev)
 	}
 
 	platform_set_drvdata(pdev, qcom_iommu);
+
+	/*
+	 * Freeing the buffers of an idle GPU unmaps one after the other: do
+	 * not switch the clocks off and on, and call the secure world to
+	 * restore the configuration, for each of them, as arm-smmu.
+	 */
+	pm_runtime_set_autosuspend_delay(dev, 20);
+	pm_runtime_use_autosuspend(dev);
 
 	ret = devm_pm_runtime_enable(dev);
 	if (ret)
