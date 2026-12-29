@@ -4,7 +4,7 @@
  *
  * camera_v2 asks msm_bus for use cases of one path each, from a master of
  * the multimedia NoC to the memory, or from the CPU to the camera registers.
- * Each master is one of the interconnects of the qcom,msm-cam node, by name.
+ * Each master is an interconnect of a camera node, by name.
  * The votes are in bytes per second, as msm_bus took them.
  *
  * Copyright (c) 2026, hiru <rlawoehd187@naver.com>
@@ -42,12 +42,18 @@ static const struct {
 	{ MSM_BUS_MASTER_AMPSS_M0, "cpu-cfg" },
 };
 
-/* the path of a master, on the device of the qcom,msm-cam node */
+/*
+ * The path of a master, on the device of the camera node that names it: the
+ * VFE, the CPP, the JPEG encoder, and the ISPIF for the registers. Not on the
+ * qcom,msm-cam node, which the others need first: waiting for the
+ * interconnects would hold it up.
+ */
 static struct icc_path *camlm_bus_get_path(int src)
 {
 	struct platform_device *pdev;
 	struct device_node *np;
 	struct icc_path *path;
+	const char *name;
 	int i;
 
 	for (i = 0; i < ARRAY_SIZE(camlm_bus_paths); i++)
@@ -55,8 +61,12 @@ static struct icc_path *camlm_bus_get_path(int src)
 			break;
 	if (i == ARRAY_SIZE(camlm_bus_paths))
 		return NULL;
+	name = camlm_bus_paths[i].name;
 
-	np = of_find_compatible_node(NULL, NULL, "qcom,msm-cam");
+	for_each_node_with_property(np, "interconnect-names")
+		if (of_property_match_string(np, "interconnect-names",
+					     name) >= 0)
+			break;
 	if (!np)
 		return NULL;
 	pdev = of_find_device_by_node(np);
@@ -64,11 +74,11 @@ static struct icc_path *camlm_bus_get_path(int src)
 	if (!pdev)
 		return NULL;
 
-	path = of_icc_get(&pdev->dev, camlm_bus_paths[i].name);
+	path = of_icc_get(&pdev->dev, name);
 	put_device(&pdev->dev);
 	if (IS_ERR(path)) {
-		pr_warn("camera: no %s interconnect: %ld\n",
-			camlm_bus_paths[i].name, PTR_ERR(path));
+		pr_warn("camera: no %s interconnect: %ld\n", name,
+			PTR_ERR(path));
 		return NULL;
 	}
 

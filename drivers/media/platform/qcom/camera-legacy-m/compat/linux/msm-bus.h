@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * msm_bus bandwidth votes: mainline has no msm_bus. compat/msm_bus_icc.c
- * takes them to the interconnects of the qcom,msm-cam node.
+ * takes them to the interconnects of the camera nodes.
  *
  * Copyright (c) 2026, hiru <rlawoehd187@naver.com>
  */
