@@ -417,6 +417,21 @@
 		};
 	};
 
+	/* the vendor clock-gcc-8952.c, for the SPI QUPs */
+	blsp_spi_opp_table: opp-table-blsp-spi {
+		compatible = "operating-points-v2";
+
+		opp-25000000 {
+			opp-hz = /bits/ 64 <25000000>;
+			required-opps = <&rpmpd_opp_svs>;
+		};
+
+		opp-50000000 {
+			opp-hz = /bits/ 64 <50000000>;
+			required-opps = <&rpmpd_opp_nom>;
+		};
+	};
+
 	pmu {
 		compatible = "arm,cortex-a53-pmu";
 		interrupts = <GIC_PPI 7 (GIC_CPU_MASK_SIMPLE(8) | IRQ_TYPE_LEVEL_HIGH)>;
@@ -1353,6 +1368,29 @@
 				interconnects = <&snoc_mm MAS_MDP &bimc SLV_EBI>;
 				interconnect-names = "mdp0-mem";
 
+				operating-points-v2 = <&mdp_opp_table>;
+				power-domains = <&rpmpd RPMPD_VDDCX>;
+
+				/* the vendor clock-gcc-8952.c */
+				mdp_opp_table: opp-table {
+					compatible = "operating-points-v2";
+
+					opp-160000000 {
+						opp-hz = /bits/ 64 <160000000>;
+						required-opps = <&rpmpd_opp_svs>;
+					};
+
+					opp-266670000 {
+						opp-hz = /bits/ 64 <266670000>;
+						required-opps = <&rpmpd_opp_nom>;
+					};
+
+					opp-320000000 {
+						opp-hz = /bits/ 64 <320000000>;
+						required-opps = <&rpmpd_opp_turbo>;
+					};
+				};
+
 				ports {
 					#address-cells = <1>;
 					#size-cells = <0>;
@@ -1702,20 +1740,22 @@
 			interrupts = <GIC_SPI 44 IRQ_TYPE_LEVEL_HIGH>;
 			iommus = <&apps_iommu 0x16>;
 			memory-region = <&venus_mem>;
-			power-domains = <&gcc VENUS_GDSC>, <&gcc VENUS_CORE0_GDSC>;
-			power-domain-names = "venus", "vcodec0";
+			power-domains = <&gcc VENUS_GDSC>,
+					<&gcc VENUS_CORE0_GDSC>,
+					<&rpmpd RPMPD_VDDCX>;
+			power-domain-names = "venus", "vcodec0", "cx";
 
 			venus_opp_table: opp-table {
 				compatible = "operating-points-v2";
 
 				opp-166150000 {
 					opp-hz = /bits/ 64 <166150000>;
-					required-opps = <&rpmpd_opp_min_svs>;
+					required-opps = <&rpmpd_opp_svs>;
 				};
 
 				opp-240000000 {
 					opp-hz = /bits/ 64 <240000000>;
-					required-opps = <&rpmpd_opp_low_svs>;
+					required-opps = <&rpmpd_opp_svs_plus>;
 				};
 
 				opp-308571428 {
@@ -2018,12 +2058,14 @@
 
 				opp-50000000 {
 					opp-hz = /bits/ 64 <50000000>;
+					required-opps = <&rpmpd_opp_svs>;
 					opp-peak-kBps = <200000 140000>;
 					opp-avg-kBps = <65360 133320>;
 				};
 
 				opp-100000000 {
 					opp-hz = /bits/ 64 <100000000>;
+					required-opps = <&rpmpd_opp_svs>;
 					opp-peak-kBps = <400000 160000>;
 					opp-avg-kBps = <130718 150000>;
 				};
@@ -2031,6 +2073,7 @@
 				/* above every rate of the controller */
 				opp-400000000 {
 					opp-hz = /bits/ 64 <400000000>;
+					required-opps = <&rpmpd_opp_nom>;
 					opp-peak-kBps = <4096000 4096000>;
 					opp-avg-kBps = <1338562 1338562>;
 				};
@@ -2077,12 +2120,14 @@
 
 				opp-50000000 {
 					opp-hz = /bits/ 64 <50000000>;
+					required-opps = <&rpmpd_opp_svs>;
 					opp-peak-kBps = <200000 140000>;
 					opp-avg-kBps = <65360 133320>;
 				};
 
 				opp-100000000 {
 					opp-hz = /bits/ 64 <100000000>;
+					required-opps = <&rpmpd_opp_svs>;
 					opp-peak-kBps = <400000 160000>;
 					opp-avg-kBps = <130718 150000>;
 				};
@@ -2090,6 +2135,7 @@
 				/* above every rate of the controller */
 				opp-400000000 {
 					opp-hz = /bits/ 64 <400000000>;
+					required-opps = <&rpmpd_opp_nom>;
 					opp-peak-kBps = <4096000 4096000>;
 					opp-avg-kBps = <1338562 1338562>;
 				};
@@ -2130,6 +2176,9 @@
 
 		blsp1_i2c2: i2c@78b6000 {
 			compatible = "qcom,i2c-qup-v2.2.1";
+			/* the core clock stays at 19.2 MHz: SVS on the vendor kernel */
+			power-domains = <&rpmpd RPMPD_VDDCX>;
+			required-opps = <&rpmpd_opp_svs>;
 			reg = <0x078b6000 0x600>;
 			interrupts = <GIC_SPI 96 IRQ_TYPE_LEVEL_HIGH>;
 			clocks = <&gcc GCC_BLSP1_QUP2_I2C_APPS_CLK>,
@@ -2150,6 +2199,9 @@
 
 		blsp1_i2c3: i2c@78b7000 {
 			compatible = "qcom,i2c-qup-v2.2.1";
+			/* the core clock stays at 19.2 MHz: SVS on the vendor kernel */
+			power-domains = <&rpmpd RPMPD_VDDCX>;
+			required-opps = <&rpmpd_opp_svs>;
 			reg = <0x078b7000 0x600>;
 			interrupts = <GIC_SPI 97 IRQ_TYPE_LEVEL_HIGH>;
 			clocks = <&gcc GCC_BLSP1_QUP3_I2C_APPS_CLK>,
@@ -2171,6 +2223,8 @@
 
 		blsp1_spi3: spi@78b7000 {
 			compatible = "qcom,spi-qup-v2.2.1";
+			operating-points-v2 = <&blsp_spi_opp_table>;
+			power-domains = <&rpmpd RPMPD_VDDCX>;
 			reg = <0x078b7000 0x600>;
 			interrupts = <GIC_SPI 97 IRQ_TYPE_LEVEL_HIGH>;
 			clocks = <&gcc GCC_BLSP1_QUP3_SPI_APPS_CLK>,
@@ -2192,6 +2246,9 @@
 
 		blsp1_i2c4: i2c@78b8000 {
 			compatible = "qcom,i2c-qup-v2.2.1";
+			/* the core clock stays at 19.2 MHz: SVS on the vendor kernel */
+			power-domains = <&rpmpd RPMPD_VDDCX>;
+			required-opps = <&rpmpd_opp_svs>;
 			reg = <0x078b8000 0x500>;
 			interrupts = <GIC_SPI 98 IRQ_TYPE_LEVEL_HIGH>;
 			clocks = <&gcc GCC_BLSP1_QUP4_I2C_APPS_CLK>,
@@ -2226,6 +2283,9 @@
 
 		blsp2_i2c1: i2c@7af5000 {
 			compatible = "qcom,i2c-qup-v2.2.1";
+			/* the core clock stays at 19.2 MHz: SVS on the vendor kernel */
+			power-domains = <&rpmpd RPMPD_VDDCX>;
+			required-opps = <&rpmpd_opp_svs>;
 			reg = <0x07af5000 0x600>;
 			interrupts = <GIC_SPI 299 IRQ_TYPE_LEVEL_HIGH>;
 			clocks = <&gcc GCC_BLSP2_QUP1_I2C_APPS_CLK>,
@@ -2247,6 +2307,8 @@
 
 		blsp2_spi2: spi@7af6000 {
 			compatible = "qcom,spi-qup-v2.2.1";
+			operating-points-v2 = <&blsp_spi_opp_table>;
+			power-domains = <&rpmpd RPMPD_VDDCX>;
 			reg = <0x07af6000 0x600>;
 			interrupts = <GIC_SPI 300 IRQ_TYPE_LEVEL_HIGH>;
 			clocks = <&gcc GCC_BLSP2_QUP2_SPI_APPS_CLK>,

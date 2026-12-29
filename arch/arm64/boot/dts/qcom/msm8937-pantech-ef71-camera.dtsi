@@ -83,6 +83,8 @@
 	qcom,csiphy@1b34000 {
 		cell-index = <0>;
 		compatible = "qcom,csiphy-v3.4.2", "qcom,csiphy";
+		/* the corner of the clocks, as the vendor clock driver */
+		power-domains = <&rpmpd RPMPD_VDDCX>;
 		reg = <0x01b34000 0x1000>,
 		      <0x01b00030 0x4>;
 		reg-names = "csiphy", "csiphy_clk_mux";
@@ -103,6 +105,8 @@
 	qcom,csiphy@1b35000 {
 		cell-index = <1>;
 		compatible = "qcom,csiphy-v3.4.2", "qcom,csiphy";
+		/* the corner of the clocks, as the vendor clock driver */
+		power-domains = <&rpmpd RPMPD_VDDCX>;
 		reg = <0x01b35000 0x1000>,
 		      <0x01b00038 0x4>;
 		reg-names = "csiphy", "csiphy_clk_mux";
@@ -123,6 +127,8 @@
 	qcom,csid@1b30000 {
 		cell-index = <0>;
 		compatible = "qcom,csid-v3.4.2", "qcom,csid";
+		/* the corner of the clocks, as the vendor clock driver */
+		power-domains = <&rpmpd RPMPD_VDDCX>;
 		reg = <0x01b30000 0x400>;
 		reg-names = "csid";
 		interrupts = <GIC_SPI 51 IRQ_TYPE_LEVEL_HIGH>;
@@ -148,6 +154,8 @@
 	qcom,csid@1b30400 {
 		cell-index = <1>;
 		compatible = "qcom,csid-v3.4.2", "qcom,csid";
+		/* the corner of the clocks, as the vendor clock driver */
+		power-domains = <&rpmpd RPMPD_VDDCX>;
 		reg = <0x01b30400 0x400>;
 		reg-names = "csid";
 		interrupts = <GIC_SPI 52 IRQ_TYPE_LEVEL_HIGH>;
@@ -173,6 +181,8 @@
 	qcom,csid@1b30800 {
 		cell-index = <2>;
 		compatible = "qcom,csid-v3.4.2", "qcom,csid";
+		/* the corner of the clocks, as the vendor clock driver */
+		power-domains = <&rpmpd RPMPD_VDDCX>;
 		reg = <0x01b30800 0x400>;
 		reg-names = "csid";
 		interrupts = <GIC_SPI 153 IRQ_TYPE_LEVEL_HIGH>;
@@ -198,6 +208,8 @@
 	qcom,ispif@1b31000 {
 		cell-index = <0>;
 		compatible = "qcom,ispif-v3.0", "qcom,ispif";
+		/* the corner of the clocks, as the vendor clock driver */
+		power-domains = <&rpmpd RPMPD_VDDCX>;
 		reg = <0x01b31000 0x500>,
 		      <0x01b00020 0x10>;
 		reg-names = "ispif", "csi_clk_mux";
@@ -261,6 +273,8 @@
 	vfe0: qcom,vfe0@1b10000 {
 		cell-index = <0>;
 		compatible = "qcom,vfe40";
+		/* the corner of the clocks, as the vendor clock driver */
+		power-domains = <&rpmpd RPMPD_VDDCX>;
 		reg = <0x01b10000 0x1000>,
 		      <0x01b40000 0x200>;
 		reg-names = "vfe", "vfe_vbif";
@@ -303,6 +317,8 @@
 	vfe1: qcom,vfe1@1b14000 {
 		cell-index = <1>;
 		compatible = "qcom,vfe40";
+		/* the corner of the clocks, as the vendor clock driver */
+		power-domains = <&rpmpd RPMPD_VDDCX>;
 		reg = <0x01b14000 0x1000>,
 		      <0x01ba0000 0x200>;
 		reg-names = "vfe", "vfe_vbif";
@@ -373,6 +389,8 @@
 	qcom,jpeg@1b1c000 {
 		cell-index = <0>;
 		compatible = "qcom,jpeg";
+		/* the corner of the clocks, as the vendor clock driver */
+		power-domains = <&rpmpd RPMPD_VDDCX>;
 		reg = <0x01b1c000 0x400>,
 		      <0x01b60000 0xc30>;
 		reg-names = "jpeg_hw", "jpeg_vbif";
@@ -402,6 +420,8 @@
 	qcom,cpp@1b04000 {
 		cell-index = <0>;
 		compatible = "qcom,cpp";
+		/* the corner of the clocks, as the vendor clock driver */
+		power-domains = <&rpmpd RPMPD_VDDCX>;
 		reg = <0x01b04000 0x100>,
 		      <0x01b80000 0x200>,
 		      <0x01b18000 0x018>,
@@ -452,6 +472,8 @@
 	cci: qcom,cci@1b0c000 {
 		cell-index = <0>;
 		compatible = "qcom,cci";
+		/* the corner of the clocks, as the vendor clock driver */
+		power-domains = <&rpmpd RPMPD_VDDCX>;
 		reg = <0x01b0c000 0x4000>;
 		reg-names = "cci";
 		interrupts = <GIC_SPI 50 IRQ_TYPE_LEVEL_HIGH>;
@@ -545,6 +567,8 @@
 			cell-index = <0>;
 			reg = <0x0>;
 			compatible = "qcom,eeprom";
+			/* the corner of the clocks, as the vendor clock driver */
+			power-domains = <&rpmpd RPMPD_VDDCX>;
 			qcom,cci-master = <0>;
 			cam_vaf-supply = <&pm8937_l22>;
 			qcom,cam-vreg-name = "cam_vaf";
@@ -576,6 +600,8 @@
 			cell-index = <1>;
 			reg = <0x1>;
 			compatible = "qcom,eeprom";
+			/* the corner of the clocks, as the vendor clock driver */
+			power-domains = <&rpmpd RPMPD_VDDCX>;
 			qcom,cci-master = <1>;
 			cam_vdig-supply = <&pm8937_l23>;
 			qcom,cam-vreg-name = "cam_vdig";
@@ -609,6 +635,8 @@
 			qcom,led-flash-src = <&ef71_flash>;
 			cell-index = <0>;
 			compatible = "qcom,camera";
+			/* the corner of the clocks, as the vendor clock driver */
+			power-domains = <&rpmpd RPMPD_VDDCX>;
 			reg = <0x0>;
 			qcom,csiphy-sd-index = <0>;
 			qcom,csid-sd-index = <0>;
@@ -651,6 +679,8 @@
 		qcom,camera@1 {
 			cell-index = <1>;
 			compatible = "qcom,camera";
+			/* the corner of the clocks, as the vendor clock driver */
+			power-domains = <&rpmpd RPMPD_VDDCX>;
 			reg = <0x2>;
 			qcom,csiphy-sd-index = <1>;
 			qcom,csid-sd-index = <1>;
