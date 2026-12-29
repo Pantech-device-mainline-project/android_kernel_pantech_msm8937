@@ -4,13 +4,14 @@
  *
  * camera_v2 asks msm_bus for use cases of one path each, from a master of
  * the multimedia NoC to the memory, or from the CPU to the camera registers.
- * Each master is an interconnect of a camera node, by name.
+ * Each master is a path of qcom,bus-paths of the qcom,msm-cam node, by name.
  * The votes are in bytes per second, as msm_bus took them.
  *
  * Copyright (c) 2026, hiru <rlawoehd187@naver.com>
  */
 
 #include <linux/interconnect.h>
+#include <linux/interconnect-provider.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/of.h>
@@ -26,6 +27,7 @@
 struct camlm_bus_client {
 	struct msm_bus_scale_pdata *pdata;
 	struct icc_path *path;
+	int src;
 	bool used;
 };
 
@@ -43,45 +45,58 @@ static const struct {
 };
 
 /*
- * The path of a master, on the device of the camera node that names it: the
- * VFE, the CPP, the JPEG encoder, and the ISPIF for the registers. Not on the
- * qcom,msm-cam node, which the others need first: waiting for the
- * interconnects would hold it up.
+ * The path of a master, from qcom,bus-paths of the qcom,msm-cam node: the
+ * VFE, the CPP, the JPEG encoder, and the CPU for the registers. NULL while
+ * the providers are not there yet, to be looked up again.
  */
 static struct icc_path *camlm_bus_get_path(int src)
 {
+	struct of_phandle_args args[2];
+	struct icc_node_data *data[2];
 	struct platform_device *pdev;
+	struct icc_path *path = NULL;
 	struct device_node *np;
-	struct icc_path *path;
-	const char *name;
-	int i;
+	int i, idx, k;
 
 	for (i = 0; i < ARRAY_SIZE(camlm_bus_paths); i++)
 		if (camlm_bus_paths[i].src == src)
 			break;
 	if (i == ARRAY_SIZE(camlm_bus_paths))
 		return NULL;
-	name = camlm_bus_paths[i].name;
 
-	for_each_node_with_property(np, "interconnect-names")
-		if (of_property_match_string(np, "interconnect-names",
-					     name) >= 0)
-			break;
+	np = of_find_compatible_node(NULL, NULL, "qcom,msm-cam");
 	if (!np)
 		return NULL;
+	idx = of_property_match_string(np, "qcom,bus-path-names",
+				       camlm_bus_paths[i].name);
 	pdev = of_find_device_by_node(np);
-	of_node_put(np);
-	if (!pdev)
-		return NULL;
+	if (idx < 0 || !pdev)
+		goto out;
 
-	path = of_icc_get(&pdev->dev, name);
-	put_device(&pdev->dev);
-	if (IS_ERR(path)) {
-		pr_warn("camera: no %s interconnect: %ld\n", name,
-			PTR_ERR(path));
-		return NULL;
+	for (k = 0; k < 2; k++) {
+		if (of_parse_phandle_with_args(np, "qcom,bus-paths",
+					       "#interconnect-cells",
+					       idx * 2 + k, &args[k]))
+			goto put_data;
+		data[k] = of_icc_get_from_provider(&args[k]);
+		of_node_put(args[k].np);
+		if (IS_ERR(data[k]))
+			goto put_data;
 	}
 
+	path = icc_get(&pdev->dev, data[0]->node->name, data[1]->node->name);
+	if (IS_ERR(path)) {
+		pr_warn("camera: no %s path: %ld\n", camlm_bus_paths[i].name,
+			PTR_ERR(path));
+		path = NULL;
+	}
+put_data:
+	while (k-- > 0)
+		kfree(data[k]);
+out:
+	if (pdev)
+		put_device(&pdev->dev);
+	of_node_put(np);
 	return path;
 }
 
@@ -107,6 +122,7 @@ uint32_t camlm_bus_register_client(struct msm_bus_scale_pdata *pdata)
 	cl = &camlm_bus_clients[i];
 	cl->used = true;
 	cl->pdata = pdata;
+	cl->src = src;
 	/* a client without a path still takes its votes, as before */
 	cl->path = camlm_bus_get_path(src);
 	mutex_unlock(&camlm_bus_lock);
@@ -130,6 +146,8 @@ int camlm_bus_update_request(uint32_t handle, unsigned int index)
 		ret = -EINVAL;
 		goto out;
 	}
+	if (!cl->path)
+		cl->path = camlm_bus_get_path(cl->src);
 	if (!cl->path || !cl->pdata->usecase[index].num_paths)
 		goto out;
 

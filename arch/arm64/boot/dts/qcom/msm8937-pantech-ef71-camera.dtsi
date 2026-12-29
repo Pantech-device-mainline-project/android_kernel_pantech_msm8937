@@ -78,6 +78,18 @@
 		reg-names = "msm-cam";
 		bus-vectors = "suspend", "svs", "nominal", "turbo";
 		qcom,bus-votes = <0 160000000 320000000 320000000>;
+		/*
+		 * The paths of the msm_bus votes of camera_v2, by master. Not
+		 * as interconnects: on the camera nodes those held up their
+		 * probes until the providers were there, and the VFEs failed
+		 * every frame after.
+		 */
+		qcom,bus-paths = <&snoc_mm MAS_VFE0 &bimc SLV_EBI>,
+				 <&snoc_mm MAS_CPP &bimc SLV_EBI>,
+				 <&snoc_mm MAS_JPEG &bimc SLV_EBI>,
+				 <&bimc MAS_APPS_PROC &pcnoc SLV_CAMERA_SS_CFG>;
+		qcom,bus-path-names = "vfe-mem", "cpp-mem", "jpeg-mem",
+				      "cpu-cfg";
 	};
 
 	qcom,csiphy@1b34000 {
@@ -206,9 +218,6 @@
 	};
 
 	qcom,ispif@1b31000 {
-		/* the msm_bus vote of camera_v2 for the registers */
-		interconnects = <&bimc MAS_APPS_PROC &pcnoc SLV_CAMERA_SS_CFG>;
-		interconnect-names = "cpu-cfg";
 		cell-index = <0>;
 		compatible = "qcom,ispif-v3.0", "qcom,ispif";
 		/* the corner of the clocks, as the vendor clock driver */
@@ -274,9 +283,6 @@
 	};
 
 	vfe0: qcom,vfe0@1b10000 {
-		/* the msm_bus votes of camera_v2 for both VFEs */
-		interconnects = <&snoc_mm MAS_VFE0 &bimc SLV_EBI>;
-		interconnect-names = "vfe-mem";
 		cell-index = <0>;
 		compatible = "qcom,vfe40";
 		/* the corner of the clocks, as the vendor clock driver */
@@ -393,8 +399,6 @@
 	};
 
 	qcom,jpeg@1b1c000 {
-		interconnects = <&snoc_mm MAS_JPEG &bimc SLV_EBI>;
-		interconnect-names = "jpeg-mem";
 		cell-index = <0>;
 		compatible = "qcom,jpeg";
 		/* the corner of the clocks, as the vendor clock driver */
@@ -426,8 +430,6 @@
 	};
 
 	qcom,cpp@1b04000 {
-		interconnects = <&snoc_mm MAS_CPP &bimc SLV_EBI>;
-		interconnect-names = "cpp-mem";
 		cell-index = <0>;
 		compatible = "qcom,cpp";
 		/* the corner of the clocks, as the vendor clock driver */
