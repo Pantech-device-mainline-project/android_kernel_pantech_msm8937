@@ -840,9 +840,10 @@ int legacy_m___msm_jpeg_release(struct msm_jpeg_device *pgmn_dev)
 
 	legacy_m_msm_jpeg_core_release(pgmn_dev);
 	legacy_m_msm_jpeg_q_cleanup(&pgmn_dev->evt_q);
-	legacy_m_msm_jpeg_q_cleanup(&pgmn_dev->output_rtn_q);
+	/* the done buffers stay mapped until the user gets them */
+	legacy_m_msm_jpeg_outbuf_q_cleanup(pgmn_dev, &pgmn_dev->output_rtn_q);
 	legacy_m_msm_jpeg_outbuf_q_cleanup(pgmn_dev, &pgmn_dev->output_buf_q);
-	legacy_m_msm_jpeg_q_cleanup(&pgmn_dev->input_rtn_q);
+	legacy_m_msm_jpeg_outbuf_q_cleanup(pgmn_dev, &pgmn_dev->input_rtn_q);
 	legacy_m_msm_jpeg_outbuf_q_cleanup(pgmn_dev, &pgmn_dev->input_buf_q);
 
 	JPEG_DBG("%s:%d]\n", __func__, __LINE__);
