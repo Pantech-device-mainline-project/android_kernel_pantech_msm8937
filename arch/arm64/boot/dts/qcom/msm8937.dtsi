@@ -1744,6 +1744,7 @@
 					<&gcc VENUS_CORE0_GDSC>,
 					<&rpmpd RPMPD_VDDCX>;
 			power-domain-names = "venus", "vcodec0", "cx";
+			operating-points-v2 = <&venus_opp_table>;
 
 			venus_opp_table: opp-table {
 				compatible = "operating-points-v2";
