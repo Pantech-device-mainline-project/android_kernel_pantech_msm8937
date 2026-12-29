@@ -156,6 +156,12 @@ struct msm_gpu_devfreq {
 	 */
 	u64 busy_cycles;
 
+	/**
+	 * @tz_gov: the governor is msm-adreno-tz, which samples often enough
+	 * to need no boost after idling
+	 */
+	bool tz_gov;
+
 	/** @tz: the data of the bus monitor, gpubw_mon */
 	struct devfreq_msm_adreno_tz_data tz;
 

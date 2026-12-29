@@ -445,6 +445,7 @@ void msm_devfreq_init(struct msm_gpu *gpu)
 		df->devfreq = devm_devfreq_add_device(&gpu->pdev->dev,
 				&msm_devfreq_profile, "msm-adreno-tz",
 				&priv->gpu_devfreq_config);
+	df->tz_gov = !IS_ERR(df->devfreq);
 	if (IS_ERR(df->devfreq)) {
 		msm_devfreq_profile.freq_table = NULL;
 		msm_devfreq_profile.max_state = 0;
@@ -626,7 +627,7 @@ void msm_devfreq_active(struct msm_gpu *gpu)
 	 * interval, then we won't meet the threshold of busyness for
 	 * the governor to ramp up the freq.. so give some boost
 	 */
-	if (idle_time > msm_devfreq_profile.polling_ms) {
+	if (!df->tz_gov && idle_time > msm_devfreq_profile.polling_ms) {
 		msm_devfreq_boost(gpu, 2);
 	}
 }
