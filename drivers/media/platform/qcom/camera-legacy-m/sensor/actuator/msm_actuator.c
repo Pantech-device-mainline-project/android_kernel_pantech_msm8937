@@ -2028,7 +2028,15 @@ static int32_t msm_actuator_platform_probe(struct platform_device *pdev)
 	media_entity_pads_init(&msm_actuator_t->msm_sd.sd.entity, 0, NULL);
 	msm_actuator_t->msm_sd.sd.entity.group_id = MSM_CAMERA_SUBDEV_ACTUATOR;
 	msm_actuator_t->msm_sd.close_seq = MSM_SD_CLOSE_2ND_CATEGORY | 0x2;
-	legacy_m_msm_sd_register(&msm_actuator_t->msm_sd);
+	rc = legacy_m_msm_sd_register(&msm_actuator_t->msm_sd);
+	if (rc < 0) {
+		/* No device node to set the file operations of */
+		pr_err("%s: subdev register failed %d\n", __func__, rc);
+		kfree(msm_actuator_t->i2c_client.cci_client);
+		kfree(msm_actuator_t->vreg_cfg.cam_vreg);
+		kfree(msm_actuator_t);
+		return rc;
+	}
 	msm_actuator_t->actuator_state = ACT_DISABLE_STATE;
 	legacy_m_msm_cam_copy_v4l2_subdev_fops(&msm_actuator_v4l2_subdev_fops);
 #ifdef CONFIG_COMPAT
