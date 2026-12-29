@@ -865,7 +865,8 @@ static int mdp5_crtc_atomic_check(struct drm_crtc *crtc,
 	const struct mdp5_cfg_hw *hw_cfg;
 	const struct drm_plane_state *pstate;
 	const struct drm_display_mode *mode = &crtc_state->adjusted_mode;
-	bool cmd_mode = intf->mode == MDP5_INTF_DSI_MODE_COMMAND;
+	/* no interface yet in a commit that turns the CRTC off */
+	bool cmd_mode = intf && intf->mode == MDP5_INTF_DSI_MODE_COMMAND;
 	u32 max_bw;
 	bool cursor_plane = false;
 	bool need_right_mixer = false;
