@@ -13,7 +13,8 @@ subdir-ccflags-y += -I$(CAMLM) \
 subdir-ccflags-y += -include $(CAMLM)/compat/camlm_compat.h
 ccflags-y += $(subdir-ccflags-y)
 
-obj-y += compat/of_gpio.o compat/gdsc_regulator.o compat/ion_compat.o
+obj-y += compat/of_gpio.o compat/gdsc_regulator.o compat/ion_compat.o \
+	 compat/msm_bus_icc.o
 
 obj-y += init.o
 obj-y += common/

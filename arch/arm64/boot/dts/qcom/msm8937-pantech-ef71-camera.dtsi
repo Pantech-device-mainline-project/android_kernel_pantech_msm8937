@@ -78,6 +78,12 @@
 		reg-names = "msm-cam";
 		bus-vectors = "suspend", "svs", "nominal", "turbo";
 		qcom,bus-votes = <0 160000000 320000000 320000000>;
+		/* the msm_bus votes of camera_v2, by master */
+		interconnects = <&snoc_mm MAS_VFE0 &bimc SLV_EBI>,
+				<&snoc_mm MAS_CPP &bimc SLV_EBI>,
+				<&snoc_mm MAS_JPEG &bimc SLV_EBI>,
+				<&bimc MAS_APPS_PROC &pcnoc SLV_CAMERA_SS_CFG>;
+		interconnect-names = "vfe-mem", "cpp-mem", "jpeg-mem", "cpu-cfg";
 	};
 
 	qcom,csiphy@1b34000 {
