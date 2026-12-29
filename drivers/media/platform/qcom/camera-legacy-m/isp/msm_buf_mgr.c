@@ -719,7 +719,8 @@ static int msm_isp_update_put_buf_cnt_unsafe(
 	if (buf_info &&
 		MSM_ISP_BUFFER_SRC_NATIVE == BUF_SRC(bufq->stream_id)) {
 			buf_info->state = MSM_ISP_BUFFER_STATE_DIVERTED;
-			buf_info->tv = tv;
+			if (tv)
+				buf_info->tv = *tv;
 	}
 	return 0;
 }
@@ -918,7 +919,7 @@ static int msm_isp_buf_enqueue(struct msm_isp_buf_mgr *buf_mgr,
 				buf_info->buf_debug.put_state_last ^= 1;
 				rc = msm_isp_buf_done(buf_mgr,
 					info->handle, info->buf_idx,
-					buf_info->tv, buf_info->frame_id, 0);
+					&buf_info->tv, buf_info->frame_id, 0);
 			}
 		}
 	} else {

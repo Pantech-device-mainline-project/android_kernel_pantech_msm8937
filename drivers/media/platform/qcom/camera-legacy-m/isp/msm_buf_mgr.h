@@ -93,7 +93,8 @@ struct msm_isp_buffer {
 	int buf_idx;
 	uint32_t bufq_handle;
 	uint32_t frame_id;
-	struct timeval *tv;
+	/* a copy: the caller's time is on the stack of the VFE tasklet */
+	struct timeval tv;
 	/* Indicates whether buffer is used as ping ot pong buffer */
 	uint32_t pingpong_bit;
 
