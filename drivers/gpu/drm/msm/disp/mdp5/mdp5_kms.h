@@ -30,6 +30,9 @@ struct mdp5_kms {
 	unsigned num_hwpipes;
 	struct mdp5_hw_pipe *hwpipes[SSPP_MAX];
 
+	/* SOLID_FILL_COLOR of the planes */
+	struct drm_property *solid_fill_prop;
+
 	unsigned num_hwmixers;
 	struct mdp5_hw_mixer *hwmixers[8];
 
@@ -119,6 +122,12 @@ struct mdp5_plane_state {
 	/* assigned by crtc blender */
 	enum mdp_mixer_stage_id stage;
 
+	/*
+	 * SOLID_FILL_COLOR: 0, or MDP5_SOLID_FILL_ENABLE with the color in
+	 * ARGB8888, which the pipe gives out in place of the framebuffer
+	 */
+	u64 solid_fill;
+
 	/* whether attached CRTC needs pixel data explicitly flushed to
 	 * display (ex. DSI command mode display)
 	 */
@@ -126,6 +135,13 @@ struct mdp5_plane_state {
 };
 #define to_mdp5_plane_state(x) \
 		container_of(x, struct mdp5_plane_state, base)
+
+#define MDP5_SOLID_FILL_ENABLE	BIT_ULL(32)
+
+static inline bool mdp5_plane_state_solid_fill(const struct drm_plane_state *state)
+{
+	return to_mdp5_plane_state(state)->solid_fill & MDP5_SOLID_FILL_ENABLE;
+}
 
 struct mdp5_pipeline {
 	struct mdp5_interface *intf;

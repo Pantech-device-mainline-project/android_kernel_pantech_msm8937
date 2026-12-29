@@ -61,6 +61,46 @@ static void mdp5_plane_install_properties(struct drm_plane *plane,
 	else
 		zpos = STAGE0 + drm_plane_index(plane);
 	drm_plane_create_zpos_property(plane, zpos, 1, 255);
+
+	/*
+	 * A color the pipe gives out in place of the framebuffer, as the
+	 * solid fill of the vendor driver, for the dim layers of Android.
+	 * The core still wants a framebuffer: of any size, it is not read.
+	 */
+	if (plane->type != DRM_PLANE_TYPE_CURSOR) {
+		struct mdp5_kms *mdp5_kms = get_kms(plane);
+
+		if (!mdp5_kms->solid_fill_prop)
+			mdp5_kms->solid_fill_prop =
+				drm_property_create_range(plane->dev, 0,
+					"SOLID_FILL_COLOR", 0,
+					MDP5_SOLID_FILL_ENABLE | 0xffffffff);
+		if (mdp5_kms->solid_fill_prop)
+			drm_object_attach_property(obj,
+					mdp5_kms->solid_fill_prop, 0);
+	}
+}
+
+static int mdp5_plane_atomic_set_property(struct drm_plane *plane,
+		struct drm_plane_state *state, struct drm_property *property,
+		uint64_t val)
+{
+	if (property != get_kms(plane)->solid_fill_prop)
+		return -EINVAL;
+
+	to_mdp5_plane_state(state)->solid_fill = val;
+	return 0;
+}
+
+static int mdp5_plane_atomic_get_property(struct drm_plane *plane,
+		const struct drm_plane_state *state,
+		struct drm_property *property, uint64_t *val)
+{
+	if (property != get_kms(plane)->solid_fill_prop)
+		return -EINVAL;
+
+	*val = to_mdp5_plane_state(state)->solid_fill;
+	return 0;
 }
 
 static void
@@ -81,6 +121,7 @@ mdp5_plane_atomic_print_state(struct drm_printer *p,
 	drm_printf(p, "\tnormalized_zpos=%u\n", pstate->base.normalized_zpos);
 	drm_printf(p, "\talpha=%u\n", pstate->base.alpha);
 	drm_printf(p, "\tstage=%s\n", stage2name(pstate->stage));
+	drm_printf(p, "\tsolid_fill=%llx\n", pstate->solid_fill);
 }
 
 static void mdp5_plane_reset(struct drm_plane *plane)
@@ -170,6 +211,8 @@ static const struct drm_plane_funcs mdp5_plane_funcs = {
 		.atomic_duplicate_state = mdp5_plane_duplicate_state,
 		.atomic_destroy_state = mdp5_plane_destroy_state,
 		.atomic_print_state = mdp5_plane_atomic_print_state,
+		.atomic_set_property = mdp5_plane_atomic_set_property,
+		.atomic_get_property = mdp5_plane_atomic_get_property,
 };
 
 static int mdp5_plane_prepare_fb(struct drm_plane *plane,
@@ -246,11 +289,24 @@ static int mdp5_plane_atomic_check_with_state(struct drm_crtc_state *crtc_state,
 	min_scale = FRAC_16_16(1, 8);
 	max_scale = FRAC_16_16(MDP5_MAX_DOWNSCALE, 1);
 
+	/* A solid fill reads nothing to scale: any source goes */
+	if (mdp5_plane_state_solid_fill(state)) {
+		min_scale = 1;
+		max_scale = INT_MAX;
+		need_right_hwpipe = false;
+	}
+
 	ret = drm_atomic_helper_check_plane_state(state, crtc_state,
 						  min_scale, max_scale,
 						  true, true);
 	if (ret)
 		return ret;
+
+	if (plane_enabled(state) && mdp5_plane_state_solid_fill(state)) {
+		if (state->crtc_w > (max_width >> 16) ||
+		    state->crtc_h > (max_height >> 16))
+			return -ERANGE;
+	}
 
 	if (plane_enabled(state)) {
 		unsigned int rotation;
@@ -265,6 +321,10 @@ static int mdp5_plane_atomic_check_with_state(struct drm_crtc_state *crtc_state,
 		if (((state->src_w >> 16) != state->crtc_w) ||
 				((state->src_h >> 16) != state->crtc_h))
 			caps |= MDP_PIPE_CAP_SCALE;
+
+		/* nothing to scale or convert in a solid fill */
+		if (mdp5_plane_state_solid_fill(state))
+			caps = 0;
 
 		rotation = drm_rotation_simplify(state->rotation,
 						 DRM_MODE_ROTATE_0 |
@@ -431,6 +491,10 @@ static int mdp5_plane_atomic_async_check(struct drm_plane *plane,
 
 	/* don't use fast path if we don't have a hwpipe allocated yet */
 	if (!mdp5_state->hwpipe)
+		return -EINVAL;
+
+	if (mdp5_plane_state_solid_fill(plane->state) ||
+	    mdp5_plane_state_solid_fill(new_plane_state))
 		return -EINVAL;
 
 	/* only allow changing of position(crtc x/y or src x/y) in fast path */
@@ -813,7 +877,7 @@ static void mdp5_hwpipe_mode_set(struct mdp5_kms *mdp5_kms,
 				 unsigned int crtc_w, unsigned int crtc_h,
 				 u32 src_img_w, u32 src_img_h,
 				 u32 src_x, u32 src_y,
-				 u32 src_w, u32 src_h)
+				 u32 src_w, u32 src_h, u64 solid_fill)
 {
 	enum mdp5_pipe pipe = hwpipe->pipe;
 	bool has_pe = hwpipe->caps & MDP_PIPE_CAP_SW_PIX_EXT;
@@ -885,6 +949,26 @@ static void mdp5_hwpipe_mode_set(struct mdp5_kms *mdp5_kms,
 				BIT(8) | hbb << 4);
 	}
 
+	/*
+	 * Solid fill, as the vendor driver sets it up: the color in place of
+	 * a fetch, with its alpha, unpacked as G, B, R and A from the low
+	 * byte up.
+	 */
+	if (solid_fill & MDP5_SOLID_FILL_ENABLE) {
+		u32 argb = solid_fill;
+
+		mdp5_write(mdp5_kms, REG_MDP5_PIPE_SRC_FORMAT(pipe), 0x004037ff);
+		mdp5_write(mdp5_kms, REG_MDP5_PIPE_SRC_CONSTANT_COLOR(pipe),
+				(argb & 0xff000000) | (argb & 0x00ff0000) |
+				(argb & 0xff) << 8 | (argb >> 8 & 0xff));
+		mdp5_write(mdp5_kms, REG_MDP5_PIPE_SRC_UNPACK(pipe),
+				MDP5_PIPE_SRC_UNPACK_ELEM0(C0_G_Y) |
+				MDP5_PIPE_SRC_UNPACK_ELEM1(C1_B_Cb) |
+				MDP5_PIPE_SRC_UNPACK_ELEM2(C2_R_Cr) |
+				MDP5_PIPE_SRC_UNPACK_ELEM3(C3_ALPHA));
+		mdp5_write(mdp5_kms, REG_MDP5_PIPE_SRC_OP_MODE(pipe), 0);
+	}
+
 	/* not using secure mode: */
 	mdp5_write(mdp5_kms, REG_MDP5_PIPE_SRC_ADDR_SW_STATUS(pipe), 0);
 
@@ -951,6 +1035,7 @@ static int mdp5_plane_mode_set(struct drm_plane *plane,
 	uint32_t src_w, src_h;
 	uint32_t src_img_w, src_img_h;
 	bool vig = hwpipe->caps & MDP_PIPE_CAP_CSC;
+	u64 solid_fill = to_mdp5_plane_state(pstate)->solid_fill;
 	int ret;
 
 	nplanes = fb->format->num_planes;
@@ -984,6 +1069,13 @@ static int mdp5_plane_mode_set(struct drm_plane *plane,
 	 */
 	src_img_w = fb->width;
 	src_img_h = fb->height;
+
+	/* A solid fill is as large as it shows, nothing is read or scaled */
+	if (solid_fill & MDP5_SOLID_FILL_ENABLE) {
+		src_x = src_y = 0;
+		src_w = src_img_w = crtc_w;
+		src_h = src_img_h = crtc_h;
+	}
 
 	DBG("%s: FB[%u] %u,%u,%u,%u -> CRTC[%u] %d,%d,%u,%u", plane->name,
 			fb->base.id, src_x, src_y, src_w, src_h,
@@ -1028,18 +1120,21 @@ static int mdp5_plane_mode_set(struct drm_plane *plane,
 					 DRM_MODE_REFLECT_Y);
 	hflip = !!(rotation & DRM_MODE_REFLECT_X);
 	vflip = !!(rotation & DRM_MODE_REFLECT_Y);
+	if (solid_fill & MDP5_SOLID_FILL_ENABLE)
+		hflip = vflip = false;
 
 	mdp5_hwpipe_mode_set(mdp5_kms, hwpipe, fb, &step, &pe,
 			     config, hdecm, vdecm, hflip, vflip,
 			     crtc_x, crtc_y, crtc_w, crtc_h,
 			     src_img_w, src_img_h,
-			     src_x, src_y, src_w, src_h);
+			     src_x, src_y, src_w, src_h, solid_fill);
 	if (right_hwpipe)
 		mdp5_hwpipe_mode_set(mdp5_kms, right_hwpipe, fb, &step, &pe,
 				     config, hdecm, vdecm, hflip, vflip,
 				     crtc_x + crtc_w, crtc_y, crtc_w, crtc_h,
 				     src_img_w, src_img_h,
-				     src_x + src_w, src_y, src_w, src_h);
+				     src_x + src_w, src_y, src_w, src_h,
+				     solid_fill);
 
 	return ret;
 }
